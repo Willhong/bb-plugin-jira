@@ -777,11 +777,6 @@ describe("send to agent", () => {
       },
     } as Parameters<typeof createFakePluginHost>[0]);
     await plugin(host.bb);
-    jira.fetchImpl.mockImplementation(async (url: string, init: RequestInit) => {
-      const path = new URL(url).pathname;
-      if (path === "/rest/api/3/issue/WEB-1/comment") return new Response(JSON.stringify({ comments: [], total: 0 }));
-      return fakeJira().fetchImpl(url, init);
-    });
     return host.harness;
   }
 
@@ -980,11 +975,6 @@ describe("settling threads when an issue is done", () => {
       },
     } as Parameters<typeof createFakePluginHost>[0]);
     await plugin(host.bb);
-    jira.fetchImpl.mockImplementation(async (url: string, init: RequestInit) => {
-      const path = new URL(url).pathname;
-      if (path === "/rest/api/3/issue/WEB-1/comment") return new Response(JSON.stringify({ comments: [], total: 0 }));
-      return fakeJira().fetchImpl(url, init);
-    });
     await host.harness.callRpc("sendToAgent", { key: "WEB-1", bbProjectId: "proj-web" });
     return host.harness;
   }
