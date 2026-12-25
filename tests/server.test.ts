@@ -593,6 +593,23 @@ describe("agent write gate", () => {
 });
 
 describe("panel rpc", () => {
+  it("saves an edited description over the current one, and nothing when it is unchanged", async () => {
+    const mention = { type: "mention", attrs: { id: "u-1", text: "@Kim" } };
+    const description = (text: string) => ({
+      type: "doc",
+      version: 1,
+      content: [{ type: "paragraph", content: [mention, { type: "text", text }] }],
+    });
+    jira.issue.fields.description = description(" teh");
+    const harness = await load();
+    const save = (text: string) =>
+      harness.callRpc("updateIssue", { key: "WEB-1", description: text, descriptionBase: "@Kim teh" });
+    await save("@Kim teh");
+    expect(jira.writes()).toEqual([]);
+    await save("@Kim the");
+    expect(jira.writes().map((call) => call.body)).toEqual([{ fields: { description: description(" the") } }]);
+  });
+
   it("lets the user's own actions through without an agent prompt", async () => {
     const harness = await load();
     await harness.callRpc("transitionIssue", { key: "WEB-1", transitionId: "31" });

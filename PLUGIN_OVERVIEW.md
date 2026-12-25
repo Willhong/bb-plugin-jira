@@ -15,7 +15,8 @@
 
 Agents get tools to search, read, create, edit, transition, comment on, assign,
 move between sprints, set Blocks dependencies on, and delete issues. Descriptions and comments are written in Markdown and
-converted to Jira's format.
+converted to Jira's format. Images, mentions, and panels in an edited text stay
+unless you delete the text that stands for them, such as `(attachment)`.
 
 Every kind of change asks first by default. Create, edit, status, comment,
 assignee, sprint, and delete each have their own setting, **Ask every time** or

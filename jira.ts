@@ -5,6 +5,7 @@
 // and no plugin host. The only type imported by app.tsx is erased at build.
 import { z } from "zod";
 import { adfToMarkdown, markdownToAdf } from "./adf.js";
+import { editAdf } from "./adf-edit.js";
 
 export const API_TIMEOUT_MS = 20_000;
 export const SEARCH_PAGE_SIZE = 50;
@@ -626,6 +627,8 @@ export interface IssueFieldsInput {
 export interface UpdateIssueInput extends IssueFieldsInput {
   /** Issue type name or id. */
   issueType?: string;
+  /** The Markdown the edited description started from; saving is refused if Jira has another one by now. */
+  descriptionBase?: string;
 }
 
 export interface CreateIssueInput extends IssueFieldsInput {
@@ -852,12 +855,33 @@ export class JiraClient {
     return { key: raw.key };
   }
 
-  async updateIssue(key: string, { issueType, ...input }: UpdateIssueInput): Promise<void> {
+  async updateIssue(
+    key: string,
+    { issueType, description, descriptionBase, ...input }: UpdateIssueInput,
+  ): Promise<void> {
+    // Read and merged before any write, so a refused description writes nothing.
+    const edited = description === undefined ? {} : await this.editDescription(key, description, descriptionBase);
     // The type goes first and alone, so a refused type change writes nothing else.
     if (issueType !== undefined) await this.changeIssueType(key, issueType);
-    const fields = toJiraFields(input);
+    const fields = { ...toJiraFields(input), ...edited };
     if (Object.keys(fields).length === 0) return;
     await this.request("PUT", `/rest/api/3/issue/${encodeURIComponent(key)}`, { fields });
+  }
+
+  /** The `description` field to write, without the nodes Markdown cannot show being lost; {} when nothing changed. */
+  private async editDescription(key: string, markdown: string, base?: string): Promise<{ description?: unknown }> {
+    const raw = rawIssueSchema.parse(
+      await this.request("GET", `/rest/api/3/issue/${encodeURIComponent(key)}?fields=description`),
+    );
+    const current = raw.fields?.description ?? null;
+    if (base !== undefined && base.trim() !== adfToMarkdown(current).trim()) {
+      throw new Error(
+        `Nothing was saved: the description of ${key} changed in Jira after you started editing. Copy your text, reload the issue, and edit it again.`,
+      );
+    }
+    const next = editAdf(current, markdown, { edit: base !== undefined });
+    if (next === current) return {};
+    return { description: markdown.trim().length === 0 ? null : next };
   }
 
   /**
@@ -968,11 +992,11 @@ export class JiraClient {
   }
 
   async updateComment(key: string, commentId: string, markdown: string): Promise<JiraComment> {
-    return toComment(
-      rawCommentSchema.parse(
-        await this.request("PUT", commentPath(key, commentId), { body: markdownToAdf(markdown) }),
-      ),
-    );
+    const path = commentPath(key, commentId);
+    const current = rawCommentSchema.parse(await this.request("GET", path));
+    const body = editAdf(current.body, markdown);
+    if (body === current.body) return toComment(current);
+    return toComment(rawCommentSchema.parse(await this.request("PUT", path, { body })));
   }
 
   async deleteComment(key: string, commentId: string): Promise<void> {
