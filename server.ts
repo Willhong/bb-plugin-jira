@@ -941,7 +941,6 @@ export default async function plugin(bb: BbPluginApi) {
       "```text",
       formatIssue(issue, comments.comments, comments.total),
       "```",
-      "",
       "Use the jira_* tools to read or update this issue as the work progresses.",
     ]
       .filter((line) => line !== "")
@@ -1693,7 +1692,7 @@ export default async function plugin(bb: BbPluginApi) {
 
   /** Boards to search: the given one, or every board of the project. */
   async function boardsFor(jira: JiraClient, projectKey: string, boardId?: number): Promise<JiraBoard[]> {
-    if (boardId !== undefined) return [{ id: boardId, name: `board ${boardId}`, type: "" }];
+    if (boardId !== undefined) return [{ id: boardId, type: "" }];
     const boards = await jira.listBoards(projectKey);
     // Kanban boards have no sprints; asking them for sprints is a 400.
     return boards.filter((board) => board.type !== "kanban");

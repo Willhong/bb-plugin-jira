@@ -82,7 +82,7 @@ const TYPE_TONE: Record<ReturnType<typeof typeKind>, string> = {
   other: "bg-muted-foreground text-background",
 };
 
-export function TypeGlyph({ type, className }: { type: string; className?: string }) {
+export function TypeGlyph({ type }: { type: string }) {
   const kind = typeKind(type);
   return (
     <span
@@ -91,7 +91,6 @@ export function TypeGlyph({ type, className }: { type: string; className?: strin
       className={cn(
         "inline-flex size-4 shrink-0 items-center justify-center rounded-[3px] text-[9px] font-bold leading-none",
         TYPE_TONE[kind],
-        className,
       )}
     >
       {kind === "bug" ? (
@@ -111,7 +110,7 @@ export function TypeGlyph({ type, className }: { type: string; className?: strin
   );
 }
 
-export function PriorityMark({ priority, className }: { priority: string; className?: string }) {
+export function PriorityMark({ priority }: { priority: string }) {
   if (priority.length === 0) return null;
   const name = priority.toLowerCase();
   const [icon, tone] =
@@ -125,7 +124,7 @@ export function PriorityMark({ priority, className }: { priority: string; classN
             ? (["ChevronDown", "text-sky-600 dark:text-sky-400"] as const)
             : (["Menu", "text-warning-text"] as const);
   return (
-    <span title={`Priority: ${priority}`} aria-label={`Priority ${priority}`} className={cn("inline-flex shrink-0", tone, className)}>
+    <span title={`Priority: ${priority}`} aria-label={`Priority ${priority}`} className={cn("inline-flex shrink-0", tone)}>
       {icon === "Menu" ? (
         <span className="flex h-4 w-4 flex-col items-center justify-center gap-[3px]">
           <span className="h-[2px] w-2.5 rounded bg-current" />

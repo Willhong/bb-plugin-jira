@@ -11,7 +11,6 @@ interface ApprovalPayload {
   action: string;
   actionLabel: string;
   summary: string;
-  issueKey: string;
   details: Array<{ label: string; value: string }>;
 }
 
@@ -21,8 +20,7 @@ export function readApprovalPayload(payload: unknown): ApprovalPayload | null {
   if (
     typeof record.action !== "string" ||
     typeof record.actionLabel !== "string" ||
-    typeof record.summary !== "string" ||
-    typeof record.issueKey !== "string"
+    typeof record.summary !== "string"
   ) {
     return null;
   }
@@ -31,7 +29,6 @@ export function readApprovalPayload(payload: unknown): ApprovalPayload | null {
     action: record.action,
     actionLabel: record.actionLabel,
     summary: record.summary,
-    issueKey: record.issueKey,
     details: details.flatMap((entry) => {
       if (typeof entry !== "object" || entry === null) return [];
       const detail = entry as Record<string, unknown>;

@@ -147,7 +147,6 @@ export interface JiraProject {
 
 export interface JiraBoard {
   id: number;
-  name: string;
   type: string;
 }
 
@@ -287,14 +286,13 @@ const rawIssueTypeSchema = z
     id: z.string(),
     name: z.string().optional(),
     subtask: z.boolean().optional(),
-    hierarchyLevel: z.number().optional(),
   })
   .loose();
 
 const rawBoardPageSchema = z
   .object({
     values: z.array(
-      z.object({ id: z.number(), name: z.string(), type: z.string().default("") }).passthrough(),
+      z.object({ id: z.number(), type: z.string().default("") }).passthrough(),
     ),
     isLast: z.boolean().optional(),
   })
@@ -556,11 +554,6 @@ export type WriteAction = (typeof WRITE_ACTIONS)[number];
 export const PERMISSION_ASK = "Ask every time";
 export const PERMISSION_ALWAYS = "Always allow";
 export const PERMISSION_OPTIONS = [PERMISSION_ASK, PERMISSION_ALWAYS];
-
-/** The settings key that holds one action's policy. */
-export function permissionSettingKey(action: WriteAction) {
-  return `allow_${action}` as const;
-}
 
 export const ACTION_LABELS: Record<WriteAction, string> = {
   create: "Create issues",
@@ -991,7 +984,7 @@ export class JiraClient {
     const page = rawBoardPageSchema.parse(
       await this.request("GET", `/rest/agile/1.0/board?${params}`),
     );
-    return page.values.map((board) => ({ id: board.id, name: board.name, type: board.type }));
+    return page.values.map((board) => ({ id: board.id, type: board.type }));
   }
 
   /** Sprints of one board in the given states, oldest first as Jira returns them. */
