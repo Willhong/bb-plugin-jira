@@ -31,13 +31,13 @@ export function PermissionsDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  status: JiraStatus | null;
+  status: JiraStatus;
 }) {
   const rpc = useJiraRpc();
   const [pending, setPending] = useState<WriteAction | null>(null);
 
   const set = (action: WriteAction, policy: "ask" | "always") => {
-    if (status?.permissions[action] === policy) return;
+    if (status.permissions[action] === policy) return;
     setPending(action);
     rpc
       .call("setPermissions", { permissions: { [action]: policy } })
@@ -57,7 +57,7 @@ export function PermissionsDialog({
         </DialogHeader>
         <ul className="divide-y divide-border rounded-lg border border-border">
           {ACTION_ROWS.map((row) => {
-            const policy = status?.permissions[row.action] ?? "ask";
+            const policy = status.permissions[row.action];
             return (
               <li key={row.action} className="flex items-center gap-3 px-3 py-2.5">
                 <div className="min-w-0 flex-1">
@@ -77,7 +77,7 @@ export function PermissionsDialog({
                       type="button"
                       role="radio"
                       aria-checked={policy === option}
-                      disabled={pending === row.action || status === null}
+                      disabled={pending === row.action}
                       className={cn(
                         "rounded px-2.5 py-1 text-xs transition-colors disabled:opacity-60",
                         policy === option

@@ -17,7 +17,6 @@ import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
-import { cn } from "@/lib/utils";
 import { useJiraRpc } from "./hooks";
 import { errorText } from "./primitives";
 
@@ -190,11 +189,7 @@ function JiraProjectPicker({
           ) : (
             shown.map((project) => (
               <li key={project.key}>
-                <label
-                  className={cn(
-                    "flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-sm hover:bg-state-hover",
-                  )}
-                >
+                <label className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-sm hover:bg-state-hover">
                   <Checkbox
                     checked={chosen.has(project.key)}
                     onCheckedChange={() =>

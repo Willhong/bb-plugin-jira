@@ -842,24 +842,17 @@ export default async function plugin(bb: BbPluginApi) {
   }
 
   async function listBbProjects(): Promise<AgentProject[]> {
-    const projects = (await bb.sdk.projects.list()) as unknown as Array<{
-      id: string;
-      name: string;
-      sources?: Array<{ hostId: string; isDefault: boolean }>;
-    }>;
+    const projects = await bb.sdk.projects.list();
     const hosts = await listHosts();
     return projects
       .map((project) => ({
         bbProjectId: project.id,
         name: project.name,
         hosts: (project.sources ?? [])
-          .filter((source) => hosts.has(source.hostId))
-          .map((source) => ({
-            hostId: source.hostId,
-            name: hosts.get(source.hostId)?.name ?? source.hostId,
-            connected: hosts.get(source.hostId)?.connected ?? false,
-            isDefault: source.isDefault,
-          }))
+          .flatMap(({ hostId, isDefault }) => {
+            const host = hosts.get(hostId);
+            return host === undefined ? [] : [{ hostId, ...host, isDefault }];
+          })
           // The default checkout first, then online machines, then by name.
           .sort(
             (left, right) =>
@@ -935,7 +928,7 @@ export default async function plugin(bb: BbPluginApi) {
       .filter((line) => line !== "")
       .join("\n");
     const { execution } = args;
-    const thread = (await bb.sdk.threads.spawn({
+    const thread = await bb.sdk.threads.spawn({
       projectId,
       environment,
       title: `${issue.key}: ${issue.summary}`.slice(0, 120),
@@ -956,7 +949,7 @@ export default async function plugin(bb: BbPluginApi) {
               ...(execution.serviceTier === undefined ? {} : { serviceTier: "explicit" }),
             },
           }),
-    })) as unknown as { id: string };
+    });
     const links = (await bb.storage.kv.get<ThreadLink[]>(`threads:${key}`)) ?? [];
     await bb.storage.kv.set(`threads:${key}`, [
       ...links,
@@ -1085,7 +1078,7 @@ export default async function plugin(bb: BbPluginApi) {
     },
 
     async listProjectLinks() {
-      const projects = (await bb.sdk.projects.list()) as unknown as Array<{ id: string; name: string }>;
+      const projects = await bb.sdk.projects.list();
       const rows = projects.map((project) => ({
         bbProjectId: project.id,
         name: project.name,
