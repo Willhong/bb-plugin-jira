@@ -245,10 +245,6 @@ function LoadedIssue({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Title and description.
-// ---------------------------------------------------------------------------
-
 function EditableSummary({ issue }: { issue: JiraIssue }) {
   const rpc = useJiraRpc();
   const [draft, setDraft] = useState<string | null>(null);
@@ -372,10 +368,6 @@ function DescriptionEditor({ issue }: { issue: JiraIssue }) {
 function SectionTitle({ children }: { children: ReactNode }) {
   return <h3 className="text-sm font-semibold text-foreground">{children}</h3>;
 }
-
-// ---------------------------------------------------------------------------
-// Comments.
-// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // Dependencies: Blocks links, as what this issue waits for and what waits for it.
@@ -725,10 +717,6 @@ function CommentsSection({
     </section>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Field column.
-// ---------------------------------------------------------------------------
 
 function FieldRow({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -1143,10 +1131,6 @@ function LabelsControl({ issue }: { issue: JiraIssue }) {
     </button>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Dialogs.
-// ---------------------------------------------------------------------------
 
 function DeleteIssueDialog({
   issue,

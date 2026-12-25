@@ -494,8 +494,6 @@ export function matchTransition<T extends { id: string; name: string; toStatus: 
   };
 }
 
-// ---------------------------------------------------------------------------
-
 type ToolResult = string | { content: Array<{ type: "text"; text: string }>; isError: true };
 
 function toolError(error: unknown): ToolResult {
@@ -632,10 +630,6 @@ export default async function plugin(bb: BbPluginApi) {
     bb.realtime.publish(ISSUE_CHANGED, { key, deleted });
   }
 
-  // ------------------------------------------------------------------
-  // Agent write gate.
-  // ------------------------------------------------------------------
-
   interface WriteRequest {
     action: WriteAction;
     /** One line naming exactly what will change. */
@@ -684,10 +678,6 @@ export default async function plugin(bb: BbPluginApi) {
     }
     return result.value === "once" ? null : "The user declined, so nothing was sent to Jira.";
   }
-
-  // ------------------------------------------------------------------
-  // Shared operations.
-  // ------------------------------------------------------------------
 
   interface DependencyChanges {
     addBlockedBy: readonly string[];
@@ -846,7 +836,6 @@ export default async function plugin(bb: BbPluginApi) {
         hosts.set(host.id, { name: host.name, connected: host.status === "connected" });
       }
     } catch (error) {
-      // Without the machine list the send still works on the default checkout.
       bb.log.warn(`could not list machines: ${error instanceof Error ? error.message : String(error)}`);
     }
     return hosts;
@@ -1224,10 +1213,6 @@ export default async function plugin(bb: BbPluginApi) {
 
     sendToAgent: async (input) => ({ threadId: await sendToAgent(input) }),
   });
-
-  // ------------------------------------------------------------------
-  // Agent tools.
-  // ------------------------------------------------------------------
 
   const keyParam = z.string().min(1).describe("Issue key, e.g. PROJ-123.");
 
@@ -1678,10 +1663,6 @@ export default async function plugin(bb: BbPluginApi) {
       }
     },
   });
-
-  // ------------------------------------------------------------------
-  // Sprints (Jira Software agile API).
-  // ------------------------------------------------------------------
 
   const sprintStateParam = z.enum(["active", "future", "closed"]);
 

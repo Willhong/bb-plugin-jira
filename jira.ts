@@ -173,10 +173,6 @@ export interface JiraIssueType {
   subtask: boolean;
 }
 
-// ---------------------------------------------------------------------------
-// Wire schemas.
-// ---------------------------------------------------------------------------
-
 const rawUserSchema = z
   .object({
     accountId: z.string().optional(),
@@ -335,10 +331,6 @@ const rawErrorSchema = z
     errors: z.record(z.string(), z.string()).optional(),
   })
   .loose();
-
-// ---------------------------------------------------------------------------
-// Pure helpers.
-// ---------------------------------------------------------------------------
 
 export function needsConfiguration(message: string): Error {
   return Object.assign(new Error(message), { name: "NeedsConfigurationError" });
@@ -536,10 +528,6 @@ export function describeUser(user: JiraUser | null): string {
   return user === null ? "Unassigned" : user.displayName;
 }
 
-// ---------------------------------------------------------------------------
-// Write permissions.
-// ---------------------------------------------------------------------------
-
 export const WRITE_ACTIONS = [
   "create",
   "update",
@@ -572,10 +560,6 @@ export const ACTION_LABELS: Record<WriteAction, string> = {
 export function requiresApproval(policy: unknown): boolean {
   return policy !== PERMISSION_ALWAYS;
 }
-
-// ---------------------------------------------------------------------------
-// Client.
-// ---------------------------------------------------------------------------
 
 export interface JiraAccess {
   siteUrl: string;
