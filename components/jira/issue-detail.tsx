@@ -2,7 +2,7 @@
 // or description to edit, change status from the lozenge, and change
 // assignee, priority, and labels from the field column. Everything here is
 // the user's own action, so only delete asks for confirmation.
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Markdown,
   UrlLink,
@@ -76,6 +76,7 @@ import {
   absoluteTime,
   errorText,
   relativeTime,
+  submitOnModEnter,
 } from "./primitives";
 
 export function IssueDetail({
@@ -294,13 +295,6 @@ function EditableSummary({ issue }: { issue: JiraIssue }) {
       </button>
     </h2>
   );
-}
-
-function submitOnModEnter(event: KeyboardEvent<HTMLTextAreaElement>, submit: () => void) {
-  if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-    event.preventDefault();
-    submit();
-  }
 }
 
 function DescriptionEditor({ issue }: { issue: JiraIssue }) {

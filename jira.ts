@@ -918,13 +918,7 @@ export class JiraClient {
           `/rest/api/3/issue/${encodeURIComponent(key)}/comment?orderBy=-created&maxResults=${COMMENT_PAGE_SIZE}`,
         ),
       );
-    const comments = (raw.comments ?? []).map((comment) => ({
-      id: comment.id,
-      author: normalizeUser(comment.author),
-      body: adfToMarkdown(comment.body),
-      created: comment.created ?? "",
-      updated: comment.updated ?? "",
-    }));
+    const comments = (raw.comments ?? []).map(toComment);
     // Fetched newest-first so the page holds the latest; shown oldest-first.
     return { comments: comments.reverse(), total: raw.total ?? comments.length };
   }

@@ -2,12 +2,20 @@
 // priority marks, and user avatars. Colors follow Jira's own conventions
 // (gray / blue / green statuses; red bugs, green stories, blue tasks, purple
 // epics) so issues read the way they do in Jira itself.
+import type { KeyboardEvent } from "react";
 import type { JiraUser, StatusCategory } from "../../server";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+export function submitOnModEnter(event: KeyboardEvent<HTMLTextAreaElement>, submit: () => void) {
+  if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+    event.preventDefault();
+    submit();
+  }
 }
 
 export function relativeTime(iso: string): string {
