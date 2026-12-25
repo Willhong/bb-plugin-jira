@@ -38,7 +38,7 @@ function changedKey(payload: unknown): string | null {
   return typeof key === "string" ? key : null;
 }
 
-export function useJiraStatus(): { status: JiraStatus | null; refetch: () => void } {
+export function useJiraStatus(): { status: JiraStatus | null } {
   const rpc = useJiraRpc();
   const [status, setStatus] = useState<JiraStatus | null>(null);
   const refetch = useCallback(() => {
@@ -48,7 +48,7 @@ export function useJiraStatus(): { status: JiraStatus | null; refetch: () => voi
     refetch();
   }, [refetch]);
   useRealtime("settings-changed", refetch);
-  return { status, refetch };
+  return { status };
 }
 
 /** `scopeKeys` limits results to a linked BB project's Jira projects; [] searches everything. */
@@ -123,7 +123,7 @@ export function useIssueSearch(query: IssueQuery, enabled: boolean, scopeKeys: r
       );
   }, [rpc, state.nextPageToken, state.loadingMore, view, projectKey, scope, text, includeDone, assigneeIds, unassigned, jql]);
 
-  return { ...state, refetch, loadMore };
+  return { ...state, loadMore };
 }
 
 export function useIssueDetail(issueKey: string) {

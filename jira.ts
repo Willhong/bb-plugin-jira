@@ -148,7 +148,6 @@ export interface JiraProject {
 
 export interface JiraBoard {
   id: number;
-  name: string;
   type: string;
 }
 
@@ -174,10 +173,6 @@ export interface JiraIssueType {
   name: string;
   subtask: boolean;
 }
-
-// ---------------------------------------------------------------------------
-// Wire schemas.
-// ---------------------------------------------------------------------------
 
 const rawUserSchema = z
   .object({
@@ -288,14 +283,13 @@ const rawIssueTypeSchema = z
     id: z.string(),
     name: z.string().optional(),
     subtask: z.boolean().optional(),
-    hierarchyLevel: z.number().optional(),
   })
   .loose();
 
 const rawBoardPageSchema = z
   .object({
     values: z.array(
-      z.object({ id: z.number(), name: z.string(), type: z.string().default("") }).passthrough(),
+      z.object({ id: z.number(), type: z.string().default("") }).passthrough(),
     ),
     isLast: z.boolean().optional(),
   })
@@ -338,10 +332,6 @@ const rawErrorSchema = z
     errors: z.record(z.string(), z.string()).optional(),
   })
   .loose();
-
-// ---------------------------------------------------------------------------
-// Pure helpers.
-// ---------------------------------------------------------------------------
 
 export function needsConfiguration(message: string): Error {
   return Object.assign(new Error(message), { name: "NeedsConfigurationError" });
@@ -539,10 +529,6 @@ export function describeUser(user: JiraUser | null): string {
   return user === null ? "Unassigned" : user.displayName;
 }
 
-// ---------------------------------------------------------------------------
-// Write permissions.
-// ---------------------------------------------------------------------------
-
 export const WRITE_ACTIONS = [
   "create",
   "update",
@@ -557,11 +543,6 @@ export type WriteAction = (typeof WRITE_ACTIONS)[number];
 export const PERMISSION_ASK = "Ask every time";
 export const PERMISSION_ALWAYS = "Always allow";
 export const PERMISSION_OPTIONS = [PERMISSION_ASK, PERMISSION_ALWAYS];
-
-/** The settings key that holds one action's policy. */
-export function permissionSettingKey(action: WriteAction) {
-  return `allow_${action}` as const;
-}
 
 export const ACTION_LABELS: Record<WriteAction, string> = {
   create: "Create issues",
@@ -580,10 +561,6 @@ export const ACTION_LABELS: Record<WriteAction, string> = {
 export function requiresApproval(policy: unknown): boolean {
   return policy !== PERMISSION_ALWAYS;
 }
-
-// ---------------------------------------------------------------------------
-// Client.
-// ---------------------------------------------------------------------------
 
 export interface JiraAccess {
   siteUrl: string;
@@ -965,13 +942,7 @@ export class JiraClient {
           `/rest/api/3/issue/${encodeURIComponent(key)}/comment?orderBy=-created&maxResults=${COMMENT_PAGE_SIZE}`,
         ),
       );
-    const comments = (raw.comments ?? []).map((comment) => ({
-      id: comment.id,
-      author: normalizeUser(comment.author),
-      body: adfToMarkdown(comment.body),
-      created: comment.created ?? "",
-      updated: comment.updated ?? "",
-    }));
+    const comments = (raw.comments ?? []).map(toComment);
     // Fetched newest-first so the page holds the latest; shown oldest-first.
     return { comments: comments.reverse(), total: raw.total ?? comments.length };
   }
@@ -1015,7 +986,7 @@ export class JiraClient {
     const page = rawBoardPageSchema.parse(
       await this.request("GET", `/rest/agile/1.0/board?${params}`),
     );
-    return page.values.map((board) => ({ id: board.id, name: board.name, type: board.type }));
+    return page.values.map((board) => ({ id: board.id, type: board.type }));
   }
 
   /** Sprints of one board in the given states, oldest first as Jira returns them. */

@@ -495,8 +495,6 @@ export function matchTransition<T extends { id: string; name: string; toStatus: 
   };
 }
 
-// ---------------------------------------------------------------------------
-
 type ToolResult = string | { content: Array<{ type: "text"; text: string }>; isError: true };
 
 function toolError(error: unknown): ToolResult {
@@ -633,10 +631,6 @@ export default async function plugin(bb: BbPluginApi) {
     bb.realtime.publish(ISSUE_CHANGED, { key, deleted });
   }
 
-  // ------------------------------------------------------------------
-  // Agent write gate.
-  // ------------------------------------------------------------------
-
   interface WriteRequest {
     action: WriteAction;
     /** One line naming exactly what will change. */
@@ -685,10 +679,6 @@ export default async function plugin(bb: BbPluginApi) {
     }
     return result.value === "once" ? null : "The user declined, so nothing was sent to Jira.";
   }
-
-  // ------------------------------------------------------------------
-  // Shared operations.
-  // ------------------------------------------------------------------
 
   interface DependencyChanges {
     addBlockedBy: readonly string[];
@@ -847,31 +837,23 @@ export default async function plugin(bb: BbPluginApi) {
         hosts.set(host.id, { name: host.name, connected: host.status === "connected" });
       }
     } catch (error) {
-      // Without the machine list the send still works on the default checkout.
       bb.log.warn(`could not list machines: ${error instanceof Error ? error.message : String(error)}`);
     }
     return hosts;
   }
 
   async function listBbProjects(): Promise<AgentProject[]> {
-    const projects = (await bb.sdk.projects.list()) as unknown as Array<{
-      id: string;
-      name: string;
-      sources?: Array<{ hostId: string; isDefault: boolean }>;
-    }>;
+    const projects = await bb.sdk.projects.list();
     const hosts = await listHosts();
     return projects
       .map((project) => ({
         bbProjectId: project.id,
         name: project.name,
         hosts: (project.sources ?? [])
-          .filter((source) => hosts.has(source.hostId))
-          .map((source) => ({
-            hostId: source.hostId,
-            name: hosts.get(source.hostId)?.name ?? source.hostId,
-            connected: hosts.get(source.hostId)?.connected ?? false,
-            isDefault: source.isDefault,
-          }))
+          .flatMap(({ hostId, isDefault }) => {
+            const host = hosts.get(hostId);
+            return host === undefined ? [] : [{ hostId, ...host, isDefault }];
+          })
           // The default checkout first, then online machines, then by name.
           .sort(
             (left, right) =>
@@ -942,13 +924,12 @@ export default async function plugin(bb: BbPluginApi) {
       "```text",
       formatIssue(issue, comments.comments, comments.total),
       "```",
-      "",
       "Use the jira_* tools to read or update this issue as the work progresses.",
     ]
       .filter((line) => line !== "")
       .join("\n");
     const { execution } = args;
-    const thread = (await bb.sdk.threads.spawn({
+    const thread = await bb.sdk.threads.spawn({
       projectId,
       environment,
       title: `${issue.key}: ${issue.summary}`.slice(0, 120),
@@ -969,7 +950,7 @@ export default async function plugin(bb: BbPluginApi) {
               ...(execution.serviceTier === undefined ? {} : { serviceTier: "explicit" }),
             },
           }),
-    })) as unknown as { id: string };
+    });
     const links = (await bb.storage.kv.get<ThreadLink[]>(`threads:${key}`)) ?? [];
     await bb.storage.kv.set(`threads:${key}`, [
       ...links,
@@ -1098,7 +1079,7 @@ export default async function plugin(bb: BbPluginApi) {
     },
 
     async listProjectLinks() {
-      const projects = (await bb.sdk.projects.list()) as unknown as Array<{ id: string; name: string }>;
+      const projects = await bb.sdk.projects.list();
       const rows = projects.map((project) => ({
         bbProjectId: project.id,
         name: project.name,
@@ -1226,10 +1207,6 @@ export default async function plugin(bb: BbPluginApi) {
 
     sendToAgent: async (input) => ({ threadId: await sendToAgent(input) }),
   });
-
-  // ------------------------------------------------------------------
-  // Agent tools.
-  // ------------------------------------------------------------------
 
   const keyParam = z.string().min(1).describe("Issue key, e.g. PROJ-123.");
 
@@ -1681,10 +1658,6 @@ export default async function plugin(bb: BbPluginApi) {
     },
   });
 
-  // ------------------------------------------------------------------
-  // Sprints (Jira Software agile API).
-  // ------------------------------------------------------------------
-
   const sprintStateParam = z.enum(["active", "future", "closed"]);
 
   function describeSprint(sprint: JiraSprint): string {
@@ -1694,7 +1667,7 @@ export default async function plugin(bb: BbPluginApi) {
 
   /** Boards to search: the given one, or every board of the project. */
   async function boardsFor(jira: JiraClient, projectKey: string, boardId?: number): Promise<JiraBoard[]> {
-    if (boardId !== undefined) return [{ id: boardId, name: `board ${boardId}`, type: "" }];
+    if (boardId !== undefined) return [{ id: boardId, type: "" }];
     const boards = await jira.listBoards(projectKey);
     // Kanban boards have no sprints; asking them for sprints is a 400.
     return boards.filter((board) => board.type !== "kanban");

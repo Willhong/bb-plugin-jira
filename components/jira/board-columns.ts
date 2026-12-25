@@ -27,12 +27,10 @@ export function buildBoardColumns(
   moves: ReadonlyMap<string, JiraStatusOption> = new Map(),
 ): BoardColumn[] {
   const columns = new Map<string, BoardColumn>();
-  const order: string[] = [];
   const add = (status: string, category: StatusCategory) => {
     const id = status.toLowerCase();
     if (columns.has(id)) return;
     columns.set(id, { status, category, issues: [] });
-    order.push(id);
   };
   for (const status of known) add(status.name, status.category);
   for (const issue of issues) {
@@ -43,12 +41,7 @@ export function buildBoardColumns(
       moved === undefined ? issue : { ...issue, status: moved.name, statusCategory: moved.category },
     );
   }
-  return order
-    .map((id, index) => ({ column: columns.get(id) as BoardColumn, index }))
-    .sort(
-      (left, right) =>
-        CATEGORY_RANK[left.column.category] - CATEGORY_RANK[right.column.category] ||
-        left.index - right.index,
-    )
-    .map(({ column }) => column);
+  return [...columns.values()].sort(
+    (left, right) => CATEGORY_RANK[left.category] - CATEGORY_RANK[right.category],
+  );
 }

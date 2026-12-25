@@ -2,12 +2,20 @@
 // priority marks, and user avatars. Colors follow Jira's own conventions
 // (gray / blue / green statuses; red bugs, green stories, blue tasks, purple
 // epics) so issues read the way they do in Jira itself.
+import type { KeyboardEvent } from "react";
 import type { JiraUser, StatusCategory } from "../../server";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+export function submitOnModEnter(event: KeyboardEvent<HTMLTextAreaElement>, submit: () => void) {
+  if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+    event.preventDefault();
+    submit();
+  }
 }
 
 export function relativeTime(iso: string): string {
@@ -82,7 +90,7 @@ const TYPE_TONE: Record<ReturnType<typeof typeKind>, string> = {
   other: "bg-muted-foreground text-background",
 };
 
-export function TypeGlyph({ type, className }: { type: string; className?: string }) {
+export function TypeGlyph({ type }: { type: string }) {
   const kind = typeKind(type);
   return (
     <span
@@ -91,7 +99,6 @@ export function TypeGlyph({ type, className }: { type: string; className?: strin
       className={cn(
         "inline-flex size-4 shrink-0 items-center justify-center rounded-[3px] text-[9px] font-bold leading-none",
         TYPE_TONE[kind],
-        className,
       )}
     >
       {kind === "bug" ? (
@@ -111,7 +118,7 @@ export function TypeGlyph({ type, className }: { type: string; className?: strin
   );
 }
 
-export function PriorityMark({ priority, className }: { priority: string; className?: string }) {
+export function PriorityMark({ priority }: { priority: string }) {
   if (priority.length === 0) return null;
   const name = priority.toLowerCase();
   const [icon, tone] =
@@ -125,7 +132,7 @@ export function PriorityMark({ priority, className }: { priority: string; classN
             ? (["ChevronDown", "text-sky-600 dark:text-sky-400"] as const)
             : (["Menu", "text-warning-text"] as const);
   return (
-    <span title={`Priority: ${priority}`} aria-label={`Priority ${priority}`} className={cn("inline-flex shrink-0", tone, className)}>
+    <span title={`Priority: ${priority}`} aria-label={`Priority ${priority}`} className={cn("inline-flex shrink-0", tone)}>
       {icon === "Menu" ? (
         <span className="flex h-4 w-4 flex-col items-center justify-center gap-[3px]">
           <span className="h-[2px] w-2.5 rounded bg-current" />

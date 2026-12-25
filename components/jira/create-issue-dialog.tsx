@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useCreateOptions, useJiraRpc } from "./hooks";
-import { PriorityMark, TypeGlyph, errorText } from "./primitives";
+import { PriorityMark, TypeGlyph, errorText, submitOnModEnter } from "./primitives";
 
 const DEFAULT_PRIORITY = "__default__";
 
@@ -161,12 +161,7 @@ export function CreateIssueDialog({
               placeholder="Markdown supported"
               value={description}
               onChange={(event) => setDescription(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-                  event.preventDefault();
-                  submit();
-                }
-              }}
+              onKeyDown={(event) => submitOnModEnter(event, submit)}
             />
           </Field>
           {options.priorities.length > 0 ? (
