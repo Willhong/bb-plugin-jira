@@ -116,8 +116,16 @@ function baseLabel(node: AdfNode): string {
   }
 }
 
-/** Text that would lengthen an address right before it. */
-const IN_ADDRESS = /^[\w/?#&=%-]/;
+/**
+ * Whether the text right after a stand-in makes it part of something else: a
+ * longer address or name (`@Kimberly`), or a link (`[DONE](https://x.dev)`).
+ * Particles may follow a name (`@Kim님`).
+ */
+function goesOn(standIn: string, after: string): boolean {
+  if (/^https?:/.test(standIn)) return /^(?:[\w/?#&=%+@-]|[.:]\w)/.test(after);
+  if (standIn.startsWith("[")) return after.startsWith("(") && matchAt(LINK, standIn + after, 0) !== null;
+  return /[\p{Script=Latin}\p{N}]$/u.test(standIn) && /^[\p{Script=Latin}\p{N}]/u.test(after);
+}
 
 /** The stand-ins of one ADF document, for rendering it and for finding them in Markdown. */
 export class StandIns {
@@ -148,12 +156,10 @@ export class StandIns {
     return node.type === STAND_IN ? (node.text ?? "") : (this.labels.get(node) ?? baseLabel(node));
   }
 
-  /** The stand-in that starts at `index`; an address must end there, not go on. */
+  /** The stand-in that starts at `index`. */
   at(text: string, index: number): string | undefined {
     return this.byLength.find(
-      (label) =>
-        text.startsWith(label, index) &&
-        !(/^https?:/.test(label) && IN_ADDRESS.test(text.slice(index + label.length))),
+      (label) => text.startsWith(label, index) && !goesOn(label, text.slice(index + label.length)),
     );
   }
 
@@ -226,9 +232,9 @@ const isPunctuation = (char: string) => /[\p{P}\p{S}]/u.test(char);
 const isAsciiWord = (char: string) => /[A-Za-z0-9]/.test(char);
 
 /**
- * CommonMark's rules for which runs open and close, with three differences that
- * keep words whole: a particle may follow closing punctuation (`**값(예)**입니다`),
- * `2*3*4` is not emphasis, and neither is a glob such as `src/*.ts`.
+ * CommonMark's rules for which runs open and close, with differences for what
+ * people type: a word may follow closing punctuation (`**값(예)**입니다`,
+ * `**Note:**text`), and `2*3*4` and globs such as `src/*.ts` are not emphasis.
  */
 function delimiter(text: string, start: number, length: number): Delimiter {
   const char = text[start] ?? "";
@@ -250,9 +256,14 @@ function delimiter(text: string, start: number, length: number): Delimiter {
       closes: right && (!left || isPunctuation(after)),
     };
   }
-  if (before === "/" && !isSpace(after)) return { ...result, opens: false, closes: false };
+  const rest = text.slice(start + length, start + length + 2);
+  const inGlob = before === "/" ? /^(?:\/|\.[\w*{])/.test(rest) : isSpace(before) && rest === "/*";
+  if (inGlob) return { ...result, opens: false, closes: false };
+  // `image/*, video/*` and `src/*_test.go lib/*_test.go`: two globs, not a pair.
+  if (before === "/" && /[,.;:!?|)\]}"']/.test(after)) return { ...result, opens: false };
+  if (before === "/" && /[-_{[]/.test(after)) return { ...result, closes: false };
   if (length === 1 && isAsciiWord(before) && isAsciiWord(after)) return { ...result, opens: false };
-  return result;
+  return { ...result, closes: right || (length === 2 && /[:.!?]/.test(before)) };
 }
 
 // ADF lets a `code` mark combine only with `link`; Jira rejects the whole
@@ -308,7 +319,7 @@ function resolveEmphasis(pieces: Array<AdfNode[] | Delimiter>): AdfNode[] {
         const piece = pieces[inner]!;
         if (Array.isArray(piece)) pieces[inner] = withMark(piece, mark);
         else {
-          piece.marks.push(mark);
+          if (!piece.marks.some((existing) => existing.type === mark.type)) piece.marks.push(mark);
           piece.opens = false;
         }
       }
@@ -458,6 +469,18 @@ export const cellSource = new WeakMap<AdfNode, string>();
 function tableToAdf(rows: string[][], standIns: StandIns): AdfNode {
   // A row with more cells than the header widens the table; its text is not dropped.
   const width = Math.max(...rows.map((row) => row.length));
+  /** Whether an attachment or another block stands on a line of its own. */
+  const holdsBlock = (nodes: AdfNode[]): boolean =>
+    nodes.some((node) => {
+      const [only, ...more] = children(node);
+      return only?.type === STAND_IN && more.length === 0 ? standIns.isBlock(only.text ?? "") : holdsBlock(children(node));
+    });
+  const cellContent = (source: string): AdfNode[] => {
+    // Agents often break a line inside a cell with `<br>`; ADF wants a hardBreak.
+    const lines = source.split(/<br\s*\/?>/i);
+    const blocks = parseBlocks(lines, standIns);
+    return holdsBlock(blocks) ? blocks : [paragraph(lines.map((line) => line.trim()), standIns)];
+  };
   return {
     type: "table",
     attrs: { isNumberColumnEnabled: false, layout: "default" },
@@ -468,8 +491,7 @@ function tableToAdf(rows: string[][], standIns: StandIns): AdfNode {
         const cell = {
           type: rowIndex === 0 ? "tableHeader" : "tableCell",
           attrs: {},
-          // Agents often break a line inside a cell with `<br>`; ADF wants a hardBreak.
-          content: [paragraph(source.split(/<br\s*\/?>/i).map((part) => part.trim()), standIns)],
+          content: cellContent(source),
         };
         cellSource.set(cell, source);
         return cell;
@@ -771,7 +793,7 @@ function toRuns(nodes: AdfNode[], standIns: StandIns): Run[] {
   const runs: Run[] = [];
   const add = (run: Run) => {
     const last = runs[runs.length - 1];
-    if (last?.kind === "standIn" && /^https?:/.test(last.text) && IN_ADDRESS.test(run.text)) {
+    if (last?.kind === "standIn" && goesOn(last.text, run.text)) {
       runs.push({ text: " ", marks: [], kind: "text" });
     }
     if (last?.kind === run.kind && (run.kind === "text" || run.kind === "code") && sameMarks(last.marks, run.marks)) {
@@ -799,8 +821,8 @@ const markKey = (mark: AdfMark) => `${mark.type} ${mark.type === "link" ? String
 const sameMarks = (a: AdfMark[], b: AdfMark[]) => a.map(markKey).join("\n") === b.map(markKey).join("\n");
 
 /** What a reader sees, per character, to tell whether Markdown reads back the same. */
-function appearance(nodes: AdfNode[], standIns: StandIns): string {
-  return toRuns(nodes, standIns)
+function appearance(runs: Run[]): string {
+  return runs
     .flatMap((run) =>
       run.kind === "code" || run.kind === "standIn"
         ? [`${run.kind} ${run.text} ${run.marks.map(markKey).join()}`]
@@ -896,19 +918,30 @@ function writeRuns(runs: Run[], escape: boolean): string {
 
 function inlineToMarkdown(nodes: AdfNode[], standIns: StandIns): string {
   const runs = toRuns(nodes, standIns);
-  const wanted = appearance(nodes, standIns);
-  const readsBack = (markdown: string) =>
-    appearance(paragraph(markdown.split("\n"), standIns).content ?? [], standIns) === wanted;
+  const readsBack = (markdown: string, wanted = runs) =>
+    appearance(toRuns(paragraph(markdown.split("\n"), standIns).content ?? [], standIns)) === appearance(wanted);
   // Escape only where the text would otherwise read as formatting.
   const plain = writeRuns(runs, false);
   if (readsBack(plain)) return plain;
   const escaped = writeRuns(runs, true);
   if (readsBack(escaped)) return escaped;
-  // Emphasis Markdown cannot place, such as on part of a word: keep the words.
-  return writeRuns(
-    runs.map((run) => ({ ...run, marks: run.marks.filter((mark) => mark.type === "link") })),
-    true,
-  );
+  // Markdown cannot place some emphasis, such as on part of a word. Keep the
+  // words, and the emphasis of every run that still reads back.
+  let shown = runs.map((run) => ({ ...run, marks: run.marks.filter((mark) => mark.type === "link") }));
+  let tries = Math.min(200, Math.ceil(50_000 / runs.length)); // a huge paragraph stays fast
+  const restore = (start: number, end: number) => {
+    if (tries === 0 || runs.slice(start, end).every((run) => run.marks.every((mark) => mark.type === "link"))) return;
+    tries -= 1;
+    const next = shown.map((run, index) => (index >= start && index < end ? runs[index]! : run));
+    if (readsBack(writeRuns(next, true), next)) shown = next;
+    else if (end - start > 1) {
+      const middle = (start + end) >> 1;
+      restore(start, middle);
+      restore(middle, end);
+    }
+  };
+  restore(0, runs.length);
+  return writeRuns(shown, true);
 }
 
 function indent(text: string, prefix: string): string {

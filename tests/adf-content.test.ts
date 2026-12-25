@@ -72,6 +72,8 @@ describe("words that only look like formatting", () => {
     "2*3*4 and 2 ** 3 ** 4",
     "src/*/test/*.ts and **/*.ts and **/*.js",
     "*/5 * * * *",
+    "**/* and src/**",
+    "src/*_test.go and lib/*_test.go",
     "\\\\server\\share and \\d+\\.\\d+",
   ])("keeps %j as typed", (markdown) => {
     expect(markdownToAdf(markdown).content).toEqual([paragraph(text(markdown))]);
@@ -95,8 +97,29 @@ describe("words that only look like formatting", () => {
     ]);
   });
 
+  it("reads emphasis next to a slash or a colon", () => {
+    expect(markdownToAdf("**GET**/**POST** and/**or** `a`/**b** **docs/**.").content).toEqual([
+      paragraph(
+        text("GET", "strong"),
+        text("/"),
+        text("POST", "strong"),
+        text(" and/"),
+        text("or", "strong"),
+        text(" "),
+        text("a", "code"),
+        text("/"),
+        text("b", "strong"),
+        text(" "),
+        text("docs/", "strong"),
+        text("."),
+      ),
+    ]);
+    expect(markdownToAdf("**Note:**text").content).toEqual([paragraph(text("Note:", "strong"), text("text"))]);
+  });
+
   it("never puts the same mark on a word twice", () => {
     expect(markdownToAdf("**a __b c__**").content).toEqual([paragraph(text("a b c", "strong"))]);
+    expect(markdownToAdf("*a *b ~ c* d*").content).toEqual([paragraph(text("a b ~ c d", "em"))]);
   });
 
   it("treats a backslash before a marker as an escape", () => {
@@ -192,6 +215,12 @@ describe("ADF through Markdown and back", () => {
     ["code that holds a fence", doc({ type: "codeBlock", content: [text("```\nx\n```")] })],
   ])("keeps %s", (_name, original) => {
     expect(markdownToAdf(adfToMarkdown(original))).toEqual(original);
+  });
+
+  it("drops only the emphasis Markdown cannot place", () => {
+    expect(
+      adfToMarkdown(doc(paragraph(text("see "), text("docs/", "strong"), text("api", "em"), text(" and "), text("key", "strong")))),
+    ).toBe("see docs/*api* and **key**");
   });
 
   it("does not escape words that need no escape", () => {

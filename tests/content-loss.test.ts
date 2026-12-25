@@ -200,6 +200,101 @@ describe("editing a description", () => {
     expect((await jira([paragraph(card, text("next teh"))]).edit((markdown) => markdown.replace("teh", "the")))?.[0].content[0]).toEqual(card);
   });
 
+  it("does not keep a mention or card whose text became a longer one", async () => {
+    const card: AdfNode = { type: "inlineCard", attrs: { url: "https://x.dev/v1" } };
+    const original = [paragraph(text("cc "), kim), paragraph(text("at "), card)];
+    expect(await jira(original).edit((markdown) => markdown.replace("@Kim", "@Kimberly").replace("/v1", "/v1.2"))).toEqual([
+      paragraph(text("cc @Kimberly")),
+      paragraph(text("at https://x.dev/v1.2")),
+    ]);
+    expect(await jira(original).edit(() => "cc @Kim님, @Kim.\n\nat https://x.dev/v1. Bye")).toEqual([
+      paragraph(text("cc "), kim, text("님, @Kim.")),
+      paragraph(text("at "), card, text(". Bye")),
+    ]);
+  });
+
+  it("keeps a mention or status whose next letters would change how it reads", async () => {
+    const done: AdfNode = { type: "status", attrs: { text: "DONE", color: "green" } };
+    const content = await jira([paragraph(kim, text("s teh "), done, text("(x)"))]).edit((markdown) => markdown.replace("teh", "the"));
+    expect(content?.[0].content.filter((node: AdfNode) => node.type !== "text")).toEqual([kim, done]);
+  });
+
+  it("keeps a link or a checkbox that is spelled like a status", async () => {
+    const status = (label: string): AdfNode => ({ type: "status", attrs: { text: label, color: "green" } });
+    const link = (label: string, href: string) => text(label, { type: "link", attrs: { href } });
+    const linked = (word: string) => paragraph(status("DONE"), text(" see "), link("DONE", "https://x.dev"), text(` ${word}`));
+    expect(await jira([linked("teh")]).edit((markdown) => `${markdown.replace("teh", "the")}\n\n[DONE](https://y.dev)`)).toEqual([
+      linked("the"),
+      paragraph(link("DONE", "https://y.dev")),
+    ]);
+    const tasks = (word: string): AdfNode => ({
+      type: "taskList",
+      attrs: { localId: "l" },
+      content: [{ type: "taskItem", attrs: { localId: "1", state: "DONE" }, content: [text(word)] }],
+    });
+    expect(await jira([paragraph(status("x")), tasks("teh")]).edit((markdown) => markdown.replace("teh", "the"))).toEqual([
+      paragraph(status("x")),
+      tasks("the"),
+    ]);
+  });
+
+  it("keeps bold and italic on words around an edit, also where Markdown cannot show them", async () => {
+    const strong = { type: "strong" };
+    const em = { type: "em" };
+    const methods = (word: string) => paragraph(text("GET", strong), text("/"), text("POST", strong), text(` ${word} call`));
+    expect(await jira([methods("teh")]).edit((markdown) => markdown.replace("teh", "the"))).toEqual([methods("the")]);
+    const mixed = (word: string) =>
+      paragraph(text("Expected:", em), text(`${word} value in `), text("docs/", strong), text("api", em), text(" is "), text("really", em), text(" big"));
+    expect(await jira([mixed("teh")]).edit((markdown) => markdown.replace("teh", "the"))).toEqual([mixed("the")]);
+  });
+
+  it("moves a table cell that holds text and an image", async () => {
+    const shot = [paragraph(text("cap")), image("1")];
+    const listed = [paragraph(text("list")), { type: "bulletList", content: [{ type: "listItem", content: [paragraph(text("a")), image("2")] }] }];
+    const original: AdfNode = {
+      type: "table",
+      content: [
+        row(cell(paragraph(text("Name"))), cell(paragraph(text("Shot")))),
+        row(cell(paragraph(text("x"))), cell(...shot)),
+        row(cell(paragraph(text("y"))), cell(...listed)),
+      ],
+    };
+    const swap = (markdown: string) => markdown.replace(/^\| (.*) \| (.*) \|$/gm, "| $2 | $1 |");
+    expect(await jira([original]).edit(swap)).toEqual([
+      {
+        type: "table",
+        content: [
+          row(cell(paragraph(text("Shot"))), cell(paragraph(text("Name")))),
+          row(cell(...shot), cell(paragraph(text("x")))),
+          row(cell(...listed), cell(paragraph(text("y")))),
+        ],
+      },
+    ]);
+  });
+
+  it("lets an agent add a row to a table with merged cells and an image", async () => {
+    const wide: AdfNode = { type: "tableHeader", attrs: { colspan: 2 }, content: [paragraph(text("wide"))] };
+    const fake = jira([{ type: "table", content: [row(wide), row(cell(paragraph(text("a"))), cell(paragraph(text("cap")), image("1")))] }]);
+    const content = await fake.replace(`${(await fake.client.getIssue("WEB-1")).description}\n| b | c |`);
+    expect(content[0].content[1].content[1].content).toEqual([paragraph(text("cap")), image("1")]);
+  });
+
+  it("puts only decisions in a decision list", async () => {
+    const decision = (id: unknown, value: string): AdfNode => ({ type: "decisionItem", attrs: { localId: id, state: "DECIDED" }, content: [text(value)] });
+    const list = (id: unknown, ...content: AdfNode[]): AdfNode => ({ type: "decisionList", attrs: { localId: id }, content });
+    const original = [list("l", decision("1", "one"), decision("2", "two")), image("1")];
+    expect(await jira(original).edit((markdown) => markdown.replace("one", "one\n\nnew thing"))).toEqual([
+      list("l", decision("1", "one"), decision(expect.any(String), "new thing"), decision("2", "two")),
+      image("1"),
+    ]);
+    expect(await jira(original).edit(() => "one\n\n# Title\n\n(attachment)\n\ntwo")).toEqual([
+      list("l", decision("1", "one")),
+      { type: "heading", attrs: { level: 1 }, content: [text("Title")] },
+      image("1"),
+      list(expect.not.stringMatching(/^l$/), decision("2", "two")),
+    ]);
+  });
+
   it("keeps both columns of a layout", async () => {
     const column = (...content: AdfNode[]): AdfNode => ({ type: "layoutColumn", attrs: { width: 50 }, content });
     const layout = (...content: AdfNode[]): AdfNode => ({ type: "layoutSection", content });

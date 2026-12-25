@@ -27,7 +27,7 @@ import {
 
 interface Context {
   standIns: StandIns;
-  /** Atoms of the old document that already have a place in the new one. */
+  /** Atoms and decision lists of the old document that already have a place in the new one. */
   placed: Set<AdfNode>;
   /** An edit of the text the user was shown: refuse rather than guess. */
   strict: boolean;
@@ -282,13 +282,16 @@ function mergeBlocks(before: AdfNode[], after: AdfNode[], context: Context): Adf
     if (inOrder) previous = unit.leaf.around;
     const nextOld = match.findIndex((old, position) => position > index && old !== -1 && !moved.has(position));
     const splitOff = !inOrder && comesFrom(keys[index] ?? "", previousText);
-    const around = inOrder
+    const place = inOrder
       ? unit.leaf.around
       : unit !== undefined && unit.leaf.around.length > 0 && !unit.leaf.around.some((node) => kept.has(node))
         ? unit.leaf.around // the whole panel moved
         : splitOff
           ? previous
           : between(previous, units[match[nextOld] ?? -1]?.leaf.around ?? []);
+    // A decision that moved out of its list still needs one around it.
+    const list = unit?.leaf.node.type === "decisionItem" ? unit.leaf.around.at(-1) : undefined;
+    const around = list === undefined || place.at(-1)?.type === "decisionList" ? place : [...place, list];
     previousText = inOrder && unit.key !== keys[index] ? unit.key : "";
     if (unit === undefined) {
       placed.push({ node, around });
@@ -309,7 +312,7 @@ function mergeBlocks(before: AdfNode[], after: AdfNode[], context: Context): Adf
     }
     if (whole || part === parts - 1) placed.push(...leaf.after);
   }
-  return rebuild(placed, 0);
+  return rebuild(placed, 0, context);
 }
 
 /** Whether `text` was split off the block before it, by a new blank line. */
@@ -344,7 +347,7 @@ function refuseUnclearContainers(units: Unit[], match: number[], moved: Set<numb
   });
 }
 
-function rebuild(placed: Placed[], depth: number): AdfNode[] {
+function rebuild(placed: Placed[], depth: number, context: Context): AdfNode[] {
   const blocks: AdfNode[] = [];
   for (let index = 0; index < placed.length; ) {
     const container = placed[index]!.around[depth];
@@ -357,17 +360,47 @@ function rebuild(placed: Placed[], depth: number): AdfNode[] {
     while (end < placed.length && placed[end]!.around[depth] === container) end += 1;
     const inside = placed.slice(index, end);
     index = end;
+    if (container.type === "decisionList") {
+      blocks.push(...decisionLists(container, rebuild(inside, depth + 1, context), context));
+      continue;
+    }
     blocks.push({
       ...container,
       content:
         container.type === "layoutSection"
           ? // Jira needs every column, also one whose text was deleted.
             children(container).map((column) => {
-              const content = rebuild(inside.filter((entry) => entry.around[depth + 1] === column), depth + 2);
+              const content = rebuild(inside.filter((entry) => entry.around[depth + 1] === column), depth + 2, context);
               return { ...column, content: content.length > 0 ? content : [{ type: "paragraph" }] };
             })
-          : rebuild(inside, depth + 1),
+          : rebuild(inside, depth + 1, context),
     });
+  }
+  return blocks;
+}
+
+/** A decision list holds only decisions: new text becomes one, and another block splits the list. */
+function decisionLists(list: AdfNode, inside: AdfNode[], { standIns, placed }: Context): AdfNode[] {
+  const blocks: AdfNode[] = [];
+  let open: AdfNode[] | undefined;
+  for (const node of inside) {
+    const [only, ...rest] = children(node);
+    const isBlock = only?.type === STAND_IN && rest.length === 0 && standIns.isBlock(only.text ?? "");
+    if (node.type !== "decisionItem" && (node.type !== "paragraph" || isBlock)) {
+      blocks.push(node);
+      open = undefined;
+      continue;
+    }
+    if (open === undefined) {
+      open = [];
+      blocks.push({ ...list, ...(placed.has(list) ? { attrs: { ...list.attrs, localId: crypto.randomUUID() } } : {}), content: open });
+      placed.add(list);
+    }
+    open.push(
+      node.type === "decisionItem"
+        ? node
+        : { ...node, type: "decisionItem", attrs: { localId: crypto.randomUUID(), state: "DECIDED" } },
+    );
   }
   return blocks;
 }
@@ -455,7 +488,12 @@ function mergeTasks(old: AdfNode, next: AdfNode, context: Context): AdfNode {
     lists += 1;
     const content = children(list).flatMap((item) => {
       const [first, ...rest] = children(item);
-      const [head, ...tail] = children(first!);
+      // A status labelled `x` is spelled like a ticked box; at the start of a task it is the box.
+      const [head, ...tail] = joinText(
+        children(first!).map((child, index) =>
+          index === 0 && child.type === STAND_IN && TASK.test(child.text ?? "") ? { ...child, type: "text" } : child,
+        ),
+      );
       const box = head?.type === "text" ? TASK.exec(head.text ?? "") : null;
       const inline = box === null ? children(first!) : [{ ...head!, text: (head?.text ?? "").slice(box[0].length) }, ...tail];
       const task: AdfNode = {
@@ -577,8 +615,8 @@ interface Word {
 }
 
 const SHOWN_MARKS = new Set(["link", "strike", "strong", "em", "code"]);
-const hiddenMarks = (node: AdfNode): AdfMark[] =>
-  node.type === "text" ? (node.marks ?? []).filter((mark) => !SHOWN_MARKS.has(mark.type)) : [];
+const EMPHASIS = new Set(["strike", "strong", "em"]);
+const hasMark = (node: AdfNode, type: string) => node.marks?.some((mark) => mark.type === type) ?? false;
 
 function toWords(nodes: AdfNode[], { standIns }: Context): Word[] {
   const split = (node: AdfNode, text: string): Word[] =>
@@ -603,19 +641,38 @@ function toWords(nodes: AdfNode[], { standIns }: Context): Word[] {
   });
 }
 
+/** Bold, italic and strike that Markdown could not place, so the user never saw them. */
+function unshownEmphasis(before: AdfNode[], olds: Word[], context: Context): Map<Word, AdfMark[]> {
+  const unshown = new Map<Word, AdfMark[]>();
+  if (!before.some((node) => node.marks?.some((mark) => EMPHASIS.has(mark.type)))) return unshown;
+  const markdown = blockToMarkdown({ type: "paragraph", content: before }, context.standIns);
+  const shown = toWords(markdownToAdf(markdown, context.standIns).content.flatMap(children), context);
+  for (const [oldIndex, index] of commonPairs(olds.map((word) => word.key), shown.map((word) => word.key))) {
+    const { node } = shown[index]!;
+    const old = olds[oldIndex]!;
+    unshown.set(old, (old.node.marks ?? []).filter((mark) => EMPHASIS.has(mark.type) && !hasMark(node, mark.type)));
+  }
+  return unshown;
+}
+
 /** The new text, with the old atoms in place and the marks Markdown did not show. */
 function mergeInline(before: AdfNode[], after: AdfNode[], context: Context): AdfNode[] {
   const olds = toWords(before, context);
   const news = toWords(after, context);
   const pairs = commonPairs(olds.map((word) => word.key), news.map((word) => word.key));
+  const unshown = unshownEmphasis(before, olds, context);
+  const hiddenMarks = (word: Word): AdfMark[] =>
+    word.node.type === "text"
+      ? (word.node.marks ?? []).filter((mark) => !SHOWN_MARKS.has(mark.type) || unshown.get(word)?.includes(mark))
+      : [];
   const result: AdfNode[] = [];
   const add = (word: Word, marks: AdfMark[]) => {
     const { node } = word;
-    const code = node.marks?.some((mark) => mark.type === "code") ?? false;
-    result.push(node.type !== "text" || code || marks.length === 0 ? node : { ...node, marks: [...(node.marks ?? []), ...marks] });
+    const added = node.type !== "text" || hasMark(node, "code") ? [] : marks.filter((mark) => !hasMark(node, mark.type));
+    result.push(added.length === 0 ? node : { ...node, marks: [...(node.marks ?? []), ...added] });
   };
   const marksOf = (words: Word[]): AdfMark[] => {
-    const all = words.map((word) => hiddenMarks(word.node));
+    const all = words.map(hiddenMarks);
     return all.length > 0 && all.every((marks) => JSON.stringify(marks) === JSON.stringify(all[0])) ? all[0]! : [];
   };
   let old = 0;
@@ -632,8 +689,8 @@ function mergeInline(before: AdfNode[], after: AdfNode[], context: Context): Adf
       if (isAtom(from.node)) {
         result.push(from.node);
         context.placed.add(from.node);
-      } else if (to.node.type === STAND_IN) add({ key: to.key, node: { ...to.node, type: "text" } }, hiddenMarks(from.node));
-      else add(to, hiddenMarks(from.node));
+      } else if (to.node.type === STAND_IN) add({ key: to.key, node: { ...to.node, type: "text" } }, hiddenMarks(from));
+      else add(to, hiddenMarks(from));
     }
     old = oldIndex + 1;
     next = newIndex + 1;
