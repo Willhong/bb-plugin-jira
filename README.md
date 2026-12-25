@@ -66,6 +66,7 @@ there is no polling.
 | `server.ts` | Settings, rpc for the page, agent tools, approval gate, mentions |
 | `jira.ts` | Jira REST v3 client, wire schemas, normalization, JQL for views |
 | `adf.ts` | Markdown ⇄ Atlassian Document Format |
+| `adf-edit.ts` | Saves edited Markdown over an ADF document, keeping what Markdown cannot show |
 | `routes.ts` | Page sub-path (`issue/<KEY>`) |
 | `app.tsx`, `components/jira/` | Page, side panel, issue view, dialogs, approval card |
 

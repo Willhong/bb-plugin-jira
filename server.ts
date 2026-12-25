@@ -287,6 +287,7 @@ export const jiraRpcContract = defineRpcContract({
         key: issueKeyInput,
         summary: z.string().trim().min(1).max(255).optional(),
         description: z.string().max(32_000).optional(),
+        descriptionBase: z.string().optional(),
         priority: z.string().min(1).optional(),
         labels: z.array(z.string().min(1)).optional(),
         issueType: z.string().trim().min(1).optional(),
@@ -1437,7 +1438,7 @@ export default async function plugin(bb: BbPluginApi) {
   bb.agents.registerTool({
     name: "jira_update_issue",
     description:
-      "Edit a Jira issue's summary, description (Markdown, replaces the whole description), priority, labels (replaces the whole set), or issue type (e.g. Task to Story). Use jira_transition_issue for status and jira_assign_issue for assignee. May pause for approval.",
+      "Edit a Jira issue's summary, description (Markdown, replaces the whole description; an image, mention, or macro stays only where its stand-in from jira_get_issue, such as (attachment) or @name, is in the new text), priority, labels (replaces the whole set), or issue type (e.g. Task to Story). Use jira_transition_issue for status and jira_assign_issue for assignee. May pause for approval.",
     presentation: { label: { pending: "Editing Jira issue", completed: "Edited Jira issue" } },
     parameters: z.object({
       key: keyParam,
@@ -1570,7 +1571,7 @@ export default async function plugin(bb: BbPluginApi) {
     description:
       "Replace the body of an existing Jira comment with new Markdown. Get the comment id from jira_get_issue. May pause for approval.",
     instructions:
-      "Use jira_update_comment to fix or complete a comment already posted instead of adding a correction comment. Send the full new body; it replaces the old one.",
+      "Use jira_update_comment to fix or complete a comment already posted instead of adding a correction comment. Send the full new body; it replaces the old one. Keep stand-ins such as (attachment) and @name where that node should stay.",
     presentation: { label: { pending: "Editing Jira comment", completed: "Edited Jira comment" } },
     parameters: z.object({
       key: keyParam,

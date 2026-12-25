@@ -61,6 +61,10 @@ and `subtasks: [{key, summary, status, statusCategory}]` in Jira's order.
 | `jira_delete_issue` | Permanent. Only when the user explicitly asked to delete. |
 
 Descriptions and comments are Markdown; the plugin converts to Jira's format.
+What Markdown cannot show reads as a stand-in: `(attachment)`, `(attachment 2)`,
+`(macro)`, `@name`, `[STATUS]`. When you replace a description or comment, leave a
+stand-in in the new text — an attachment on a line of its own — to keep that
+node; leaving it out removes it. Unchanged text keeps its colors and panels.
 Inline code inside bold/italic stays code but loses the bold on that span —
 Jira's format does not allow both on one piece of text.
 

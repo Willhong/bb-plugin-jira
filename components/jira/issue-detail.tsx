@@ -310,13 +310,19 @@ function submitOnModEnter(event: KeyboardEvent<HTMLTextAreaElement>, submit: () 
 function DescriptionEditor({ issue }: { issue: JiraIssue }) {
   const rpc = useJiraRpc();
   const [draft, setDraft] = useState<string | null>(null);
+  // The text the draft started from: the issue may refresh while it is edited.
+  const [base, setBase] = useState("");
   const [saving, setSaving] = useState(false);
 
   const save = () => {
     if (draft === null) return;
+    if (draft === base) {
+      setDraft(null);
+      return;
+    }
     setSaving(true);
     rpc
-      .call("updateIssue", { key: issue.key, description: draft })
+      .call("updateIssue", { key: issue.key, description: draft, descriptionBase: base })
       .then(() => setDraft(null))
       .catch((error: unknown) => toast.error(errorText(error)))
       .finally(() => setSaving(false));
@@ -356,7 +362,10 @@ function DescriptionEditor({ issue }: { issue: JiraIssue }) {
           type="button"
           title="Edit description"
           className="-mx-2 block w-[calc(100%+1rem)] rounded-md px-2 py-1.5 text-left hover:bg-state-hover"
-          onClick={() => setDraft(issue.description)}
+          onClick={() => {
+            setBase(issue.description);
+            setDraft(issue.description);
+          }}
         >
           {issue.description.trim().length > 0 ? (
             <Markdown content={issue.description} className="text-sm" />
