@@ -31,8 +31,10 @@ searches, `@` mentions, and the side panel stay within the linked projects, and
 a separate tool still searches all of Jira when you ask about something else.
 
 **Send to agent** starts a chat in the BB project linked to the issue's Jira
-project. When none is linked, pick a project and link it in the same step. The
-chat runs in that project's checkout; tick **Work in a new worktree** to give
+project. When none is linked, search for a project and link it in the same step.
+If the repository is not in BB yet, **Add project** turns a folder already on
+one of your machines into a BB project and selects it, keeping your
+instructions and model. The chat runs in that project's checkout; tick **Work in a new worktree** to give
 the issue its own branch and checkout instead. When the project is checked out
 on more than one enrolled machine, pick which one runs it. The **Model** picker
 starts on the project's default agent; change the provider, model, or

@@ -815,6 +815,10 @@ describe("send to agent", () => {
         { bbProjectId: "proj-misc", name: "misc", hosts: [] },
         { bbProjectId: "proj-web", name: "web-app", hosts: [laptop, desktop] },
       ],
+      machines: [
+        { hostId: "host-laptop", name: "laptop", connected: true },
+        { hostId: "host-desktop", name: "desktop", connected: false },
+      ],
     });
   });
 
@@ -975,6 +979,104 @@ describe("send to agent", () => {
 // A done issue has no more work in it, so the threads "Send to agent" started
 // for it are filed away on BB Sidebar's settled shelf. Sidebar is optional:
 // every failure here leaves the transition itself alone.
+describe("adding a BB project from send to agent", () => {
+  const folders: Record<string, string[]> = {
+    "/": ["src"],
+    "/src": ["api", "billing", "locked"],
+    "/src/api": [],
+    "/src/billing": [],
+  };
+
+  async function load() {
+    const projects = [
+      { id: "proj-api", name: "api", sources: [{ hostId: "host-laptop", isDefault: true, path: "/src/api" }] },
+      { id: "proj-old", name: "old", sources: [{ hostId: "host-desktop", isDefault: true, path: "/src/billing" }] },
+    ];
+    const host = createFakePluginHost({
+      pluginId: "jira",
+      settings: CONFIGURED,
+      sdk: {
+        hosts: {
+          list: async () => [
+            makeHostResponse({ id: "host-desktop", name: "desktop", status: "disconnected" }),
+            makeHostResponse({ id: "host-laptop", name: "laptop", status: "connected" }),
+          ],
+          directory: async ({ path = "/src" }: { path?: string }) => {
+            // "/link" is a symlink to /src/api; bb answers with the real path.
+            const directory = path === "/link" ? "/src/api" : path;
+            if (directory === "/src/locked") throw new Error("EACCES: permission denied, scandir '/src/locked'");
+            const names = folders[directory];
+            if (names === undefined) throw new Error(`ENOENT: no such file or directory, stat '${directory}'`);
+            return {
+              directory,
+              parent: directory === "/" ? null : directory.slice(0, directory.lastIndexOf("/")) || "/",
+              entries: [
+                ...names.map((name) => ({ kind: "directory", name, path: `${directory}/${name}` })),
+                { kind: "file", name: "notes.txt", path: `${directory}/notes.txt` },
+              ],
+            };
+          },
+        },
+        projects: {
+          list: async () => projects,
+          create: async ({ name, source }: { name: string; source: { hostId: string; path: string } }) => {
+            const project = { id: `proj-${name}`, name, sources: [{ ...source, isDefault: true }] };
+            projects.push(project);
+            return project;
+          },
+        },
+      },
+    } as unknown as Parameters<typeof createFakePluginHost>[0]);
+    await plugin(host.bb);
+    return host.harness;
+  }
+
+  const add = (path: string) => ({ key: "WEB-1", hostId: "host-laptop", path });
+
+  it("lists folders only, marking the ones that are projects on that machine", async () => {
+    const harness = await load();
+    expect(await harness.callRpc("listFolders", { hostId: "host-laptop", path: null })).toEqual({
+      directory: "/src",
+      parent: "/",
+      folders: [
+        { name: "api", path: "/src/api", projectName: "api" },
+        // A project on another machine with the same path is not this folder.
+        { name: "billing", path: "/src/billing", projectName: null },
+        { name: "locked", path: "/src/locked", projectName: null },
+      ],
+    });
+  });
+
+  it("creates a project named after the folder and offers it right away", async () => {
+    const harness = await load();
+    expect(await harness.callRpc("addProject", add("/src/billing"))).toMatchObject({
+      bbProjectId: "proj-billing",
+      name: "billing",
+      existed: false,
+      targets: { all: [{ name: "api" }, { name: "billing", hosts: [{ hostId: "host-laptop" }] }, { name: "old" }] },
+    });
+    expect(harness.sdk.callsTo("projects.create")).toEqual([
+      [{ name: "billing", source: { type: "local_path", hostId: "host-laptop", path: "/src/billing" } }],
+    ]);
+  });
+
+  it.each(["/src/api", "/link"])("returns the existing project for %s instead of creating another", async (path) => {
+    const harness = await load();
+    expect(await harness.callRpc("addProject", add(path))).toMatchObject({ bbProjectId: "proj-api", existed: true });
+    expect(harness.sdk.callsTo("projects.create")).toEqual([]);
+  });
+
+  it.each([
+    ["/src/gone", "There is no folder at /src/gone."],
+    ["/src/locked", "bb does not have permission to read /src/locked."],
+    ["/", "Choose a project folder, not the top of the disk."],
+  ])("refuses %s and creates nothing", async (path, message) => {
+    const harness = await load();
+    await expect(harness.callRpc("addProject", add(path))).rejects.toThrow(message);
+    expect(harness.sdk.callsTo("projects.create")).toEqual([]);
+  });
+});
+
 describe("settling threads when an issue is done", () => {
   async function loadWithThread(settings: Record<string, string | boolean> = {}) {
     const host = createFakePluginHost({

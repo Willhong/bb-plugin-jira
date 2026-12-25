@@ -94,6 +94,8 @@ const projectKeyInput = z
   .transform((value) => value.trim().toUpperCase())
   .refine(isProjectKey, "Expected a project key such as PROJ");
 
+const folderPathInput = z.string().trim().min(1, "Enter a folder path.").max(4096);
+
 const anyOutput = <T>() => z.custom<T>(() => true);
 
 const permissionsSchema = z.record(z.string(), z.enum(["ask", "always"]));
@@ -161,6 +163,34 @@ export interface AgentProject {
   hosts: AgentHost[];
 }
 
+/** An enrolled machine a project folder can be picked on. */
+export interface AgentMachine {
+  hostId: string;
+  name: string;
+  connected: boolean;
+}
+
+/** One folder on a machine, for picking a project folder. */
+export interface FolderListing {
+  directory: string;
+  /** Null at the top of the disk, which cannot be a project. */
+  parent: string | null;
+  folders: Array<{
+    name: string;
+    path: string;
+    /** The BB project already using this folder, if any. */
+    projectName: string | null;
+  }>;
+}
+
+export interface AddedProject {
+  bbProjectId: string;
+  name: string;
+  /** The folder already was a BB project, so nothing was created. */
+  existed: boolean;
+  targets: AgentTargets;
+}
+
 /** Where "Send to agent" can start a thread for one issue. */
 export interface AgentTargets {
   jiraProjectKey: string;
@@ -168,6 +198,8 @@ export interface AgentTargets {
   linked: AgentProject[];
   /** Every BB project, by name, for when none (or another) is wanted. */
   all: AgentProject[];
+  /** Machines a new project's folder can be on, online ones first. */
+  machines: AgentMachine[];
 }
 
 export interface ThreadLink {
@@ -334,6 +366,16 @@ export const jiraRpcContract = defineRpcContract({
     input: z.object({ key: issueKeyInput }).strict(),
     output: anyOutput<AgentTargets>(),
   },
+  /** The folders in one folder of a machine; path null starts at its home folder. */
+  listFolders: {
+    input: z.object({ hostId: z.string().min(1), path: folderPathInput.nullable() }).strict(),
+    output: anyOutput<FolderListing>(),
+  },
+  /** Make an existing folder a BB project, or find the project already using it. */
+  addProject: {
+    input: z.object({ key: issueKeyInput, hostId: z.string().min(1), path: folderPathInput }).strict(),
+    output: anyOutput<AddedProject>(),
+  },
   /** The agent a new thread in this project gets when none is picked. */
   executionDefaults: {
     input: z.object({ bbProjectId: z.string().min(1) }).strict(),
@@ -390,6 +432,19 @@ export function threadEnvironment(
     throw new Error(`${project.name} is not checked out on that machine.`);
   }
   return { type: "host", hostId, workspace };
+}
+
+/** What went wrong reading a folder; bb passes on the machine's own file error. */
+export function folderErrorText(error: unknown, path: string | null): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const folder = path ?? "the home folder";
+  if (/ENOENT|no such file/i.test(message)) return `There is no folder at ${folder}.`;
+  if (/EACCES|EPERM|permission denied|not permitted/i.test(message)) {
+    return `bb does not have permission to read ${folder}.`;
+  }
+  if (/ENOTDIR|not a directory/i.test(message)) return `${folder} is not a folder.`;
+  if (/must be absolute/i.test(message)) return "Enter the full path, starting from the top of the disk.";
+  return message;
 }
 
 export function formatIssueRow(issue: JiraIssueSummary): string {
@@ -842,9 +897,9 @@ export default async function plugin(bb: BbPluginApi) {
     return hosts;
   }
 
-  async function listBbProjects(): Promise<AgentProject[]> {
+  async function listBbProjects(hosts?: Awaited<ReturnType<typeof listHosts>>): Promise<AgentProject[]> {
     const projects = await bb.sdk.projects.list();
-    const hosts = await listHosts();
+    hosts ??= await listHosts();
     return projects
       .map((project) => ({
         bbProjectId: project.id,
@@ -867,11 +922,80 @@ export default async function plugin(bb: BbPluginApi) {
 
   async function agentTargets(key: string): Promise<AgentTargets> {
     const jiraProjectKey = key.slice(0, key.lastIndexOf("-"));
-    const all = await listBbProjects();
+    const hosts = await listHosts();
+    const all = await listBbProjects(hosts);
     return {
       jiraProjectKey,
       linked: all.filter((project) => linkedKeys(project.bbProjectId).includes(jiraProjectKey)),
       all,
+      machines: [...hosts]
+        .map(([hostId, host]) => ({ hostId, ...host }))
+        .sort(
+          (left, right) =>
+            Number(right.connected) - Number(left.connected) || left.name.localeCompare(right.name),
+        ),
+    };
+  }
+
+  /** Reads a folder on a machine, turning its errors into what the user can fix. */
+  async function readFolder(hostId: string, path: string | null) {
+    try {
+      return await bb.sdk.hosts.directory({ hostId, ...(path === null ? {} : { path }) });
+    } catch (error) {
+      throw new Error(folderErrorText(error, path));
+    }
+  }
+
+  async function projectsByFolder(hostId: string): Promise<Map<string, { id: string; name: string }>> {
+    const projects = await bb.sdk.projects.list();
+    return new Map(
+      projects.flatMap(({ id, name, sources }) =>
+        (sources ?? [])
+          .filter((source) => source.hostId === hostId)
+          .map((source) => [source.path, { id, name }] as const),
+      ),
+    );
+  }
+
+  async function listFolders(hostId: string, path: string | null): Promise<FolderListing> {
+    const [{ directory, parent, entries }, projects] = await Promise.all([
+      readFolder(hostId, path),
+      projectsByFolder(hostId),
+    ]);
+    return {
+      directory,
+      parent,
+      folders: entries
+        .filter((entry) => entry.kind === "directory")
+        .map((entry) => ({
+          name: entry.name,
+          path: entry.path,
+          projectName: projects.get(entry.path)?.name ?? null,
+        })),
+    };
+  }
+
+  /**
+   * bb registers any path without checking it, so the folder is read first: a
+   * mistyped or unreadable one fails here instead of when the thread starts.
+   */
+  async function addProject(key: string, hostId: string, path: string): Promise<AddedProject> {
+    const { directory, parent } = await readFolder(hostId, path);
+    if (parent === null) throw new Error("Choose a project folder, not the top of the disk.");
+    const projects = await projectsByFolder(hostId);
+    // A project added through a symlink keeps that path; bb reads back the real one.
+    const existing = projects.get(directory) ?? projects.get(path);
+    const project =
+      existing ??
+      (await bb.sdk.projects.create({
+        name: directory.split(/[\\/]/).filter(Boolean).at(-1) ?? directory,
+        source: { type: "local_path", hostId, path: directory },
+      }));
+    return {
+      bbProjectId: project.id,
+      name: project.name,
+      existed: existing !== undefined,
+      targets: await agentTargets(key),
     };
   }
 
@@ -1202,6 +1326,10 @@ export default async function plugin(bb: BbPluginApi) {
     },
 
     agentTargets: ({ key }) => agentTargets(key),
+
+    listFolders: ({ hostId, path }) => listFolders(hostId, path),
+
+    addProject: ({ key, hostId, path }) => addProject(key, hostId, path),
 
     executionDefaults: ({ bbProjectId }) => executionDefaults(bbProjectId),
 

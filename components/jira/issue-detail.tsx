@@ -14,6 +14,7 @@ import {
 import { toast } from "sonner";
 import type { JiraDependencies, JiraDependency, JiraIssueSummary } from "../../jira";
 import type {
+  AddedProject,
   AgentTargets,
   IssueSprints,
   JiraComment,
@@ -56,15 +57,14 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import {
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
-  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { AddProjectPanel, ProjectPicker } from "./agent-project-picker";
 import { useCreateOptions, useIssueDetail, useJiraRpc } from "./hooks";
 import {
   Avatar,
@@ -1218,15 +1218,19 @@ function SendToAgentDialog({
   const [busy, setBusy] = useState(false);
   const [targets, setTargets] = useState<AgentTargets | null>(null);
   const [bbProjectId, setBbProjectId] = useState("");
+  const [adding, setAdding] = useState(false);
   const [linkProject, setLinkProject] = useState(true);
   const [worktree, setWorktree] = useState(false);
   const [hostId, setHostId] = useState("");
   // Null while the project's defaults load, so the picker never starts on a
   // default that is about to be replaced under the user.
   const [execution, setExecution] = useState<ExperimentalProviderModelPickerValue | null>(null);
+  // A project just added from here takes the model already on screen instead
+  // of its own defaults.
+  const keepExecutionFor = useRef("");
 
   useEffect(() => {
-    if (!open || bbProjectId.length === 0) return;
+    if (!open || bbProjectId.length === 0 || keepExecutionFor.current === bbProjectId) return;
     let live = true;
     setExecution(null);
     rpc.call("executionDefaults", { bbProjectId }).then(
@@ -1242,6 +1246,10 @@ function SendToAgentDialog({
     if (!open) return;
     let live = true;
     setTargets(null);
+    setBbProjectId("");
+    setExecution(null);
+    setAdding(false);
+    keepExecutionFor.current = "";
     rpc.call("agentTargets", { key: issue.key }).then(
       (next) => {
         if (!live) return;
@@ -1255,9 +1263,7 @@ function SendToAgentDialog({
     };
   }, [rpc, open, issue.key]);
 
-  const linkedIds = new Set(targets?.linked.map((project) => project.bbProjectId) ?? []);
-  const chosenIsLinked = linkedIds.has(bbProjectId);
-  const others = targets?.all.filter((project) => !linkedIds.has(project.bbProjectId)) ?? [];
+  const chosenIsLinked = targets?.linked.some((project) => project.bbProjectId === bbProjectId) ?? false;
   // Each project is checked out on its own machines, so a machine picked for
   // one project means nothing for the next.
   const hosts = targets?.all.find((project) => project.bbProjectId === bbProjectId)?.hosts ?? [];
@@ -1267,12 +1273,23 @@ function SendToAgentDialog({
     ? hostId
     : (hosts.find((host) => host.isDefault)?.hostId ?? hosts[0]?.hostId);
   const chooseProject = (next: string) => {
+    keepExecutionFor.current = "";
     setBbProjectId(next);
     setHostId("");
   };
 
+  const added = (project: AddedProject) => {
+    setTargets(project.targets);
+    setAdding(false);
+    if (project.bbProjectId !== bbProjectId) {
+      chooseProject(project.bbProjectId);
+      if (execution !== null && execution.model.length > 0) keepExecutionFor.current = project.bbProjectId;
+    }
+    if (project.existed) toast.info(`${project.name} already uses that folder, so it is selected.`);
+  };
+
   const send = () => {
-    if (bbProjectId.length === 0 || busy) return;
+    if (bbProjectId.length === 0 || busy || adding) return;
     setBusy(true);
     rpc
       .call("sendToAgent", {
@@ -1296,7 +1313,15 @@ function SendToAgentDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent
+        className="max-h-[92dvh] overflow-y-auto sm:max-w-lg"
+        onEscapeKeyDown={(event) => {
+          if (!adding) return;
+          // Escape leaves the folder picker first, not the whole dialog.
+          event.preventDefault();
+          setAdding(false);
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Send {issue.key} to an agent</DialogTitle>
           <DialogDescription>
@@ -1321,46 +1346,28 @@ function SendToAgentDialog({
               </button>
             </div>
           ) : (
-            <Select value={bbProjectId || undefined} onValueChange={chooseProject}>
-              <SelectTrigger aria-label="BB project">
-                <SelectValue
-                  placeholder={
-                    targets.linked.length > 1
-                      ? `${targets.linked.length} projects are linked to ${targets.jiraProjectKey} — pick one`
-                      : "Choose a BB project"
-                  }
-                />
-              </SelectTrigger>
-              <SelectContent>
-                {targets.linked.length > 0 ? (
-                  <SelectGroup>
-                    <SelectLabel>Linked to {targets.jiraProjectKey}</SelectLabel>
-                    {targets.linked.map((project) => (
-                      <SelectItem key={project.bbProjectId} value={project.bbProjectId}>
-                        {project.name}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                ) : null}
-                {others.length > 0 ? (
-                  <SelectGroup>
-                    {targets.linked.length > 0 ? <SelectLabel>Other projects</SelectLabel> : null}
-                    {others.map((project) => (
-                      <SelectItem key={project.bbProjectId} value={project.bbProjectId}>
-                        {project.name}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                ) : null}
-              </SelectContent>
-            </Select>
+            <ProjectPicker
+              targets={targets}
+              value={bbProjectId}
+              disabled={busy || adding}
+              onChange={chooseProject}
+              onAddProject={() => setAdding(true)}
+            />
           )}
-          {targets !== null && targets.linked.length === 0 ? (
+          {adding && targets !== null ? (
+            <AddProjectPanel
+              issueKey={issue.key}
+              machines={targets.machines}
+              onAdded={added}
+              onCancel={() => setAdding(false)}
+            />
+          ) : null}
+          {targets !== null && !adding && targets.linked.length === 0 ? (
             <p className="text-xs text-muted-foreground">
               No BB project is linked to {targets.jiraProjectKey} yet.
             </p>
           ) : null}
-          {bbProjectId.length > 0 && targets !== null && !chosenIsLinked ? (
+          {bbProjectId.length > 0 && targets !== null && !adding && !chosenIsLinked ? (
             <label className="mt-1 flex items-center gap-2 text-sm">
               <Checkbox checked={linkProject} onCheckedChange={(checked) => setLinkProject(checked === true)} />
               Link {targets.jiraProjectKey} to this project
@@ -1439,7 +1446,7 @@ function SendToAgentDialog({
           <Button variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button disabled={busy || bbProjectId.length === 0 || chosenHostOffline} onClick={send}>
+          <Button disabled={busy || adding || bbProjectId.length === 0 || chosenHostOffline} onClick={send}>
             {busy ? "Starting…" : "Start chat"}
           </Button>
         </DialogFooter>

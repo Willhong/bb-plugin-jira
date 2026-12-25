@@ -39,6 +39,21 @@ threads:
 
 Links live in plugin storage (`project-links`); unlinked projects are unscoped.
 
+## Adding a BB project from Send to agent
+
+The project picker's **Add project** opens a folder picker inside the dialog
+(`components/jira/agent-project-picker.tsx`). `listFolders` reads one folder of
+a machine; `addProject` reads the chosen folder again and then calls
+`projects.create`, because bb registers a path without checking that it exists.
+
+- A missing or unreadable folder, a file, a relative path, or the top of the
+  disk is refused with the reason next to the path, and nothing is created.
+- A folder that already is a project on that machine selects that project.
+- The model on screen stays; choosing an existing project loads its defaults.
+- Escape closes the folder picker before the dialog.
+
+Cloning a remote repository is not part of this; add it in BB first.
+
 ## Done issues settle their threads
 
 When an issue reaches a **done** status through this plugin — the board, the
